@@ -1,21 +1,7 @@
-# Deploy key for pulling our passyunk repo
+# Deploy key for pulling the private passyunk_automation repository
 Host private-git
-  User Auto-CityGeo
+  User git
   Hostname github.com
   PreferredAuthentications publickey
   IdentityFile ~/.ssh/passyunk-private.key
-
-# James' key for quality assurance work
-Host github.com-ais_qa
-  User git
-  Hostname github.com
-  IdentityFile ~/.ssh/ais_qa
-  IdentitiesOnly true
-
-# Deploy key for the ais repo itself
-Host github.com github-ais
-  User git
-  Hostname github.com
-  IdentityFile ~/.ssh/ais
-  IdentitiesOnly true
-
+  IdentitiesOnly yes

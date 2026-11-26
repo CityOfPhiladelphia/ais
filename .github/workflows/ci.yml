@@ -2,9 +2,12 @@ name: CI
 
 on:
   pull_request:
-    branches: [master, main]
-  push:
-    branches: [master, main]
+    #branches: [master, main]
+    branches: [neon-refactor]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,24 +15,42 @@ permissions:
 jobs:
   lint-and-test:
     name: Python 3.14 Syntax & Unit Tests
+    if: "!contains(github.event.pull_request.title, '[skip ci]')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Check for [skip ci] in commit message
+        id: skip-check
+        run: |
+          MSG=$(git log -1 --pretty=%B HEAD^2 2>/dev/null || git log -1 --pretty=%B HEAD)
+          if [[ "$MSG" == *"[skip ci]"* ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Found [skip ci] in commit message; skipping CI."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Python 3.14
+        if: steps.skip-check.outputs.skip != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.14"
 
       - name: Compile-check all Python files
+        if: steps.skip-check.outputs.skip != 'true'
         run: python3 -W error::SyntaxWarning -m compileall -q ais scripts gunicorn.conf.py
 
       - name: Install core test dependencies
+        if: steps.skip-check.outputs.skip != 'true'
         run: |
           pip install --upgrade pip
-          pip install pytest flask flask-cors flask-sqlalchemy sqlalchemy geoalchemy2 shapely pyproj pydantic-settings python-dotenv click boto3 requests psycopg2-binary petl git+https://github.com/CityOfPhiladelphia/passyunk.git@master
+          pip install pytest flask flask-cors flask-sqlalchemy sqlalchemy geoalchemy2 shapely pyproj pydantic-settings python-dotenv click boto3 requests psycopg2-binary git+https://github.com/CityOfPhiladelphia/passyunk.git@master
 
       - name: Run offline unit tests
+        if: steps.skip-check.outputs.skip != 'true'
         env:
           ENGINE_DB_HOST: localhost
           ENGINE_DB_PASS: test

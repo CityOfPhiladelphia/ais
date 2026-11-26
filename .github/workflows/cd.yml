@@ -1,0 +1,166 @@
+name: CD - Build, Test, and Push AIS v2 Image to ECR
+
+on:
+  push:
+    #branches: [master, main]
+    branches: [neon-refactor]
+  workflow_dispatch:
+
+concurrency:
+  group: ais-cd-testing
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-push:
+    name: Build, Test (Non-Live RDS), and Push :v2 to ECR
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ais-runner
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set short commit SHA and notification flags
+        env:
+          MS_TEAMS_WEBHOOK_URI: ${{ secrets.MS_TEAMS_WEBHOOK_URI }}
+        run: |
+          echo "GITHUB_SHA_SHORT=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+          if [[ -n "${MS_TEAMS_WEBHOOK_URI:-}" ]]; then
+            echo "HAS_TEAMS_WEBHOOK=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Resolve non-live RDS database host via Route 53
+        env:
+          CITYGEOPHILACITY_ZONE_ID: ${{ secrets.CITYGEOPHILACITY_ZONE_ID }}
+          PROD_ENDPOINT: ${{ secrets.PROD_ENDPOINT }}
+          BLUE_ENGINE_CNAME: ${{ secrets.BLUE_ENGINE_CNAME }}
+          GREEN_ENGINE_CNAME: ${{ secrets.GREEN_ENGINE_CNAME }}
+        run: |
+          set -euo pipefail
+          PROD_COLOR=$(aws route53 list-resource-record-sets \
+            --hosted-zone-id "$CITYGEOPHILACITY_ZONE_ID" \
+            --query "ResourceRecordSets[?Name == '${PROD_ENDPOINT}.']" \
+            | grep -o "blue\|green" | head -n 1 || true)
+
+          if [[ "$PROD_COLOR" == "blue" ]]; then
+            NON_LIVE_COLOR="green"
+            NON_LIVE_HOST="$GREEN_ENGINE_CNAME"
+          elif [[ "$PROD_COLOR" == "green" ]]; then
+            NON_LIVE_COLOR="blue"
+            NON_LIVE_HOST="$BLUE_ENGINE_CNAME"
+          else
+            echo "ERROR: Could not determine live cluster color from Route 53 (got: '${PROD_COLOR}')." >&2
+            exit 1
+          fi
+
+          if [[ -z "$NON_LIVE_HOST" ]]; then
+            echo "ERROR: Non-live RDS CNAME for color '${NON_LIVE_COLOR}' is empty." >&2
+            exit 1
+          fi
+
+          echo "Live cluster: ${PROD_COLOR} -> Testing against non-live RDS: ${NON_LIVE_COLOR} (${NON_LIVE_HOST})"
+          echo "PROD_COLOR=${PROD_COLOR}" >> "$GITHUB_ENV"
+          echo "NON_LIVE_COLOR=${NON_LIVE_COLOR}" >> "$GITHUB_ENV"
+          echo "ENGINE_DB_HOST=${NON_LIVE_HOST}" >> "$GITHUB_ENV"
+
+      - name: Stage private Passyunk deploy key for Docker build
+        env:
+          PASSYUNK_PRIVATE_KEY: ${{ secrets.PASSYUNK_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${PASSYUNK_PRIVATE_KEY:-}" ]]; then
+            printf '%s\n' "$PASSYUNK_PRIVATE_KEY" > passyunk-private.key
+          elif [[ -f /home/ubuntu/ais/passyunk-private.key ]]; then
+            cp /home/ubuntu/ais/passyunk-private.key passyunk-private.key
+          elif [[ -f "$HOME/.ssh/passyunk-private.key" ]]; then
+            cp "$HOME/.ssh/passyunk-private.key" passyunk-private.key
+          else
+            echo "ERROR: Missing Passyunk private key. Set GitHub secret PASSYUNK_PRIVATE_KEY." >&2
+            exit 1
+          fi
+          chmod 600 passyunk-private.key
+
+      - name: Build AIS Docker image (includes private passyunk data verification)
+        run: docker build --no-cache -t ais:v2 .
+
+      - name: Start AIS container against non-live RDS
+        env:
+          ENGINE_DB_HOST: ${{ env.ENGINE_DB_HOST }}
+          ENGINE_DB_PASS: ${{ secrets.ENGINE_DB_PASS }}
+        run: |
+          set -euo pipefail
+          docker rm -f ais-cd-test >/dev/null 2>&1 || true
+          docker run -d \
+            --name ais-cd-test \
+            -p 127.0.0.1:18080:8080 \
+            -e ENGINE_DB_HOST="$ENGINE_DB_HOST" \
+            -e ENGINE_DB_PASS="$ENGINE_DB_PASS" \
+            ais:v2
+
+      - name: Wait for AIS health check
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/api/health-check; then
+              echo ""
+              echo "AIS container is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "ERROR: AIS container failed health check." >&2
+          docker logs ais-cd-test >&2 || true
+          exit 1
+
+      - name: Smoke-test live API endpoint and private Passyunk USPS data
+        run: |
+          set -euo pipefail
+          curl -fsS "http://127.0.0.1:18080/search/1234%20Market%20Street" | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          features = data.get("features") or []
+          assert features, f"No features returned: {data}"
+          props = features[0]["properties"]
+          assert props.get("street_address") == "1234 MARKET ST", props
+          assert props.get("zip_code") == "19107", f"Missing/unexpected USPS zip_code: {props}"
+          print("Smoke test passed:", props["street_address"], "zip:", props["zip_code"])
+          '
+
+      - name: Run full API integration tests inside ephemeral container
+        run: |
+          set -euo pipefail
+          docker exec --user root ais-cd-test bash -c \
+            'pip install --no-cache-dir -q pytest && cd /ais && pytest ais/tests/api -vv -ra'
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Tag and push Docker image to ECR as :v2
+        env:
+          ECR_REPOSITORY_URL: ${{ secrets.ECR_REPOSITORY_URL || secrets.ECR_REPOSITORY_url }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ECR_REPOSITORY_URL:-}" ]]; then
+            echo "ERROR: ECR_REPOSITORY_URL (or ECR_REPOSITORY_url) secret is not set." >&2
+            exit 1
+          fi
+          docker tag ais:v2 "${ECR_REPOSITORY_URL}:v2"
+          docker push "${ECR_REPOSITORY_URL}:v2"
+          echo "Pushed ${ECR_REPOSITORY_URL}:v2 (commit ${GITHUB_SHA_SHORT})"
+
+      - name: Cleanup test container and private key
+        if: always()
+        run: |
+          docker rm -f ais-cd-test >/dev/null 2>&1 || true
+          rm -f passyunk-private.key

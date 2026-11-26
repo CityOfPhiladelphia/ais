@@ -3,6 +3,8 @@
 .env
 instance/
 venv/
+.venv/
+.pytest_cache/
 __pycache__/
 *.py[cod]
 ais/engine/log/
