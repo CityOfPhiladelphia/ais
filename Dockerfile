@@ -35,7 +35,9 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY . .
 RUN pip install --no-cache-dir --no-deps .
 
-# Verify passyunk & passyunk_automation private data files exist at build time
+# Verify passyunk & passyunk_automation private data files exist at build time,
+# then compile usps_zip4s + election_block CSVs into a read-only SQLite lookup DB
+# (saves ~150 MB RAM per worker via OS page-cache sharing).
 RUN python -c "\
 import site, pathlib, sys; \
 sp = pathlib.Path(site.getsitepackages()[0]); \
@@ -43,7 +45,8 @@ p_files = ['alias','alias_streets','apt','apt_std','apte','centerline','centerli
 pa_files = ['election_block','usps_alias','usps_cityzip','usps_zip4s']; \
 missing = [str(sp/'passyunk'/'pdata'/f'{f}.csv') for f in p_files if not (sp/'passyunk'/'pdata'/f'{f}.csv').is_file()] + \
           [str(sp/'passyunk_automation'/'pdata'/f'{f}.csv') for f in pa_files if not (sp/'passyunk_automation'/'pdata'/f'{f}.csv').is_file()]; \
-sys.exit(f'Missing pdata files: {missing}') if missing else print('All passyunk pdata files verified.')"
+sys.exit(f'Missing pdata files: {missing}') if missing else print('All passyunk pdata files verified.')" && \
+    python -c "from ais.passyunk_sqlite import build_sqlite_db; p = build_sqlite_db(force=True); print(f'Built {p} ({p.stat().st_size / 1048576:.2f} MB)')"
 
 # =============================================================================
 # Stage 2: Minimal Runtime Image (EKS-ready, no SSH keys, no build tools)
