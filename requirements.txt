@@ -1,6 +1,6 @@
 # Core API runtime dependencies (Python 3.14+)
-git+https://github.com/CityOfPhiladelphia/passyunk.git@master
-git+ssh://git@private-git/CityOfPhiladelphia/passyunk_automation.git
+git+https://github.com/CityOfPhiladelphia/passyunk.git@rust-core
+git+ssh://git@private-git/CityOfPhiladelphia/passyunk_automation.git@rust-core
 
 click>=8.1
 Flask>=3.1
