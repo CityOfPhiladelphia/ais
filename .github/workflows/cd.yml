@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ais-cd-testing
+  group: ci-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -17,17 +17,19 @@ jobs:
   build-test-push:
     name: Build, Test (Non-Live RDS), and Push :v2 to ECR
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
-    runs-on: ais-runner
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set short commit SHA and notification flags
+      - name: Set short commit SHA, isolated Docker config, and notification flags
         env:
           MS_TEAMS_WEBHOOK_URI: ${{ secrets.MS_TEAMS_WEBHOOK_URI }}
         run: |
           echo "GITHUB_SHA_SHORT=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+          mkdir -p "${RUNNER_TEMP}/docker-config"
+          echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "$GITHUB_ENV"
           if [[ -n "${MS_TEAMS_WEBHOOK_URI:-}" ]]; then
             echo "HAS_TEAMS_WEBHOOK=true" >> "$GITHUB_ENV"
           fi
@@ -80,13 +82,24 @@ jobs:
           set -euo pipefail
           if [[ -n "${PASSYUNK_PRIVATE_KEY:-}" ]]; then
             printf '%s\n' "$PASSYUNK_PRIVATE_KEY" > passyunk-private.key
-          elif [[ -f /home/ubuntu/ais/passyunk-private.key ]]; then
-            cp /home/ubuntu/ais/passyunk-private.key passyunk-private.key
-          elif [[ -f "$HOME/.ssh/passyunk-private.key" ]]; then
-            cp "$HOME/.ssh/passyunk-private.key" passyunk-private.key
           else
-            echo "ERROR: Missing Passyunk private key. Set GitHub secret PASSYUNK_PRIVATE_KEY." >&2
-            exit 1
+            FOUND=""
+            for candidate in \
+              "$HOME/ais/passyunk-private.key" \
+              "$HOME/.ssh/passyunk-private.key" \
+              /home/ubuntu/ais/passyunk-private.key \
+              /home/ec2-user/ais/passyunk-private.key; do
+              if [[ -r "$candidate" ]]; then
+                FOUND="$candidate"
+                break
+              fi
+            done
+            if [[ -n "$FOUND" ]]; then
+              cp "$FOUND" passyunk-private.key
+            else
+              echo "ERROR: Missing Passyunk private key (runner user=$(whoami), HOME=$HOME). Set GitHub secret PASSYUNK_PRIVATE_KEY." >&2
+              exit 1
+            fi
           fi
           chmod 600 passyunk-private.key
 

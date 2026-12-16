@@ -40,9 +40,6 @@ def _import_passyunk_parser():
 
     requests.get = _guarded_get
     try:
-        from ais.passyunk_sqlite import install_sqlite_backend
-
-        install_sqlite_backend()
         from passyunk.parser import PassyunkParser
 
         return PassyunkParser

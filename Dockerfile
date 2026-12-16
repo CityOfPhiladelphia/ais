@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # =============================================================================
 # Stage 1: Builder (installs Python deps + private passyunk data into venv)
 # Private SSH key is used ONLY in this stage and never copied to runtime image.
