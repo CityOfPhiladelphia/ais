@@ -33,8 +33,10 @@ ENV PATH="/usr/local/cargo/bin:$VENV_PATH/bin:$PATH"
 
 WORKDIR /ais
 COPY pyproject.toml requirements.txt ./
+COPY pyproject.toml requirements-engine.txt ./
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir -r requirements.txt \
+    pip install --no-cache-dir -r requirements-engine.txt
 
 COPY . .
 RUN pip install --no-cache-dir --no-deps .
