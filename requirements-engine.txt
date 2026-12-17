@@ -1,8 +1,4 @@
-# Engine build, report generation, and RDS Blue-Green deployment dependencies
--r requirements.txt
-
-boto3>=1.35
+# Engine build, report generation, and test dependencies
+# Install alongside core requirements: pip install -r requirements.txt -r requirements-engine.txt
 petl>=1.7
 pytest>=8.3
-rapidfuzz>=3.10
-requests>=2.32

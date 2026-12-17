@@ -47,8 +47,8 @@ docker compose up --build -d
 ```bash
 python3.14 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-engine.txt
-pip install -e .
+pip install -r requirements.txt -r requirements-engine.txt
+pip install --no-deps -e .
 cp .env.example .env  # fill in your values
 
 gunicorn -c gunicorn.conf.py ais.api:app
@@ -70,33 +70,6 @@ ais engine build --from make_address_summary
 ais engine build --stage summaries
 ais engine build --only make_service_area_summary
 ```
-
-To run the full build, test, dump, and restore to the inactive RDS instance (or `dev` RDS) on the build server:
-
-```bash
-# Restore to dev RDS
-./scripts/build_and_restore_rds.sh --dev
-
-# Restore to inactive blue/green RDS (without swapping)
-./scripts/build_and_restore_rds.sh
-```
-
-## RDS Blue-Green Swap
-
-Swapping the active RDS instance (`blue` <-> `green`) is decoupled from the build script and does not touch ECS or ALB DNS. It validates RDS availability and row counts, then updates AWS SSM Parameter Store (and optionally a Route53 DB CNAME):
-
-```bash
-# Check active/inactive RDS status
-python3 scripts/rds_blue_green.py status
-
-# Dry-run swap
-python3 scripts/rds_blue_green.py swap --dry-run
-
-# Execute swap
-python3 scripts/rds_blue_green.py swap
-```
-
-You can also trigger the swap manually via the **RDS Blue-Green Swap** GitHub Actions workflow (`.github/workflows/rds-blue-green-swap.yml`).
 
 ## Testing
 

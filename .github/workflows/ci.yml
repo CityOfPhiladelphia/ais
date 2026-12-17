@@ -41,13 +41,13 @@ jobs:
 
       - name: Compile-check all Python files
         if: steps.skip-check.outputs.skip != 'true'
-        run: python3 -W error::SyntaxWarning -m compileall -q ais scripts gunicorn.conf.py
+        run: python3 -W error::SyntaxWarning -m compileall -q ais gunicorn.conf.py
 
       - name: Install core test dependencies
         if: steps.skip-check.outputs.skip != 'true'
         run: |
           pip install --upgrade pip
-          pip install pytest flask flask-cors flask-sqlalchemy sqlalchemy geoalchemy2 shapely pyproj pydantic-settings python-dotenv click boto3 requests psycopg2-binary git+https://github.com/CityOfPhiladelphia/passyunk.git@rust-core
+          pip install pytest flask flask-cors flask-sqlalchemy sqlalchemy geoalchemy2 shapely pyproj pydantic-settings click requests psycopg2-binary git+https://github.com/CityOfPhiladelphia/passyunk.git@rust-core
 
       - name: Run offline unit tests
         if: steps.skip-check.outputs.skip != 'true'

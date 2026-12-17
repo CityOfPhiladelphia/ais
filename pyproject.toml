@@ -21,7 +21,6 @@ dependencies = [
     "psycopg2-binary>=2.9.10",
     "pydantic-settings>=2.7",
     "pyproj>=3.7",
-    "python-dotenv>=1.0",
     "requests>=2.32",
     "Shapely>=2.0",
     "SQLAlchemy>=2.0",
@@ -29,10 +28,7 @@ dependencies = [
 
 [project.optional-dependencies]
 engine = [
-    "boto3>=1.35",
     "petl>=1.7",
-    "rapidfuzz>=3.10",
-    "requests>=2.32",
 ]
 dev = [
     "pytest>=8.3",
