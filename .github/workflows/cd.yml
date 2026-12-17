@@ -115,7 +115,7 @@ jobs:
           docker rm -f ais-cd-test >/dev/null 2>&1 || true
           docker run -d \
             --name ais-cd-test \
-            -p 127.0.0.1:18080:8080 \
+            -p 127.0.0.1:8080:8080 \
             -e ENGINE_DB_HOST="$ENGINE_DB_HOST" \
             -e ENGINE_DB_PASS="$ENGINE_DB_PASS" \
             ais:v2
@@ -123,6 +123,7 @@ jobs:
       - name: Wait for AIS health check
         run: |
           set -euo pipefail
+          docker logs ais-cd-test
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18080/api/health-check; then
               echo ""
@@ -131,6 +132,7 @@ jobs:
             fi
             sleep 2
           done
+          docker logs ais-cd-test
           echo "ERROR: AIS container failed health check." >&2
           docker logs ais-cd-test >&2 || true
           exit 1
