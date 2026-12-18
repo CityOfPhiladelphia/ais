@@ -12,6 +12,11 @@ import time
 from dataclasses import dataclass
 from datetime import timedelta
 
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import ProgrammingError
+
+REQUIRED_EXTENSIONS: tuple[str, ...] = ("postgis", "pg_trgm")
+
 
 @dataclass(frozen=True)
 class BuildStep:
@@ -47,6 +52,54 @@ PIPELINE: tuple[BuildStep, ...] = (
 STEP_NAMES: tuple[str, ...] = tuple(step.name for step in PIPELINE)
 
 
+def _to_sqlalchemy_pg_url(raw_url: str) -> str:
+    """Normalize a postgis:// or postgresql:// URL to postgresql+psycopg2://."""
+    for prefix in ("postgis://", "postgres://", "postgresql://"):
+        if raw_url.startswith(prefix):
+            return "postgresql+psycopg2://" + raw_url[len(prefix):]
+    return raw_url
+
+
+def init_db(db_url: str | None = None) -> int:
+    """Idempotently enable required PostGIS extensions and create all AIS tables.
+
+    Targets `app.config['DATABASES']['engine']` by default (the build target DB).
+    Returns the number of tables registered in SQLAlchemy metadata.
+    """
+    from ais import app, app_db
+    import ais.models  # noqa: F401 — registers all ORM models on app_db.metadata
+    from ais.util import redact_url, unwrap_secret
+
+    raw_url = unwrap_secret(db_url or app.config["DATABASES"]["engine"])
+    sa_url = _to_sqlalchemy_pg_url(raw_url)
+    print(f"[AIS Engine] Initializing database schema on {redact_url(sa_url)}...", flush=True)
+
+    engine = create_engine(sa_url, connect_args={"connect_timeout": 10})
+    try:
+        with engine.begin() as conn:
+            installed = {
+                row[0]
+                for row in conn.execute(text("SELECT extname FROM pg_extension")).fetchall()
+            }
+            missing = [ext for ext in REQUIRED_EXTENSIONS if ext not in installed]
+            for ext in missing:
+                try:
+                    conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {ext}"))
+                    print(f"[AIS Engine] Enabled extension '{ext}'", flush=True)
+                except ProgrammingError as exc:
+                    raise RuntimeError(
+                        f"Extension '{ext}' is not installed and current DB user lacks "
+                        f"permission to create it. Run `CREATE EXTENSION {ext};` as a superuser."
+                    ) from exc
+
+        app_db.metadata.create_all(bind=engine)
+        table_count = len(app_db.metadata.tables)
+        print(f"[AIS Engine] Schema ready ({table_count} model tables ensured).", flush=True)
+        return table_count
+    finally:
+        engine.dispose()
+
+
 def run_step(step_name: str) -> float:
     """Import and execute a single engine script's `main()`, returning elapsed seconds."""
     module_name = step_name.removesuffix(".py")
@@ -67,6 +120,7 @@ def run_pipeline(
     from_step: str | None = None,
     only_steps: list[str] | None = None,
     stage: str | None = None,
+    should_init_db: bool = False,
 ) -> None:
     """Run all or a selected subset of the engine build pipeline."""
     steps = list(PIPELINE)
@@ -89,6 +143,9 @@ def run_pipeline(
             raise ValueError(f"Unknown --from step '{from_step}'. Valid steps: {', '.join(STEP_NAMES)}")
         idx = next(i for i, s in enumerate(steps) if s.name == from_step)
         steps = steps[idx:]
+
+    if should_init_db:
+        init_db()
 
     total_start = time.monotonic()
     timings: list[tuple[str, float]] = []

@@ -363,8 +363,7 @@ class AddressJsonSerializer(GeoJSONSerializer):
                 ("opa_account_num", ""),
                 ("opa_owners", ""),
                 ("opa_address", ""),
-                ("legacy_certificate_of_occupancy_permit_nums", ""),
-                ("legacy_certificate_of_use_and_occupancy_permit_nums", ""),
+                ("legacy_permit_doc_ids", ""),
             ])),
             ("geometry", geom_data),
         ])

@@ -1,7 +1,7 @@
 """CLI commands for building and managing the AIS engine database."""
 
 import click
-from ais.engine.pipeline import PIPELINE, run_pipeline
+from ais.engine.pipeline import PIPELINE, init_db, run_pipeline
 
 
 @click.group()
@@ -20,6 +20,12 @@ def list_steps():
         click.echo(f"  {idx:2d}. {step.name:<32} {step.description}")
 
 
+@engine.command("init-db")
+def init_db_cmd():
+    """Enable required PostGIS extensions and create all AIS tables idempotently."""
+    init_db()
+
+
 @engine.command("build")
 @click.option("--from", "from_step", default=None, help="Resume pipeline starting at this step name.")
 @click.option("--only", default=None, help="Comma-separated list of specific steps to run.")
@@ -28,7 +34,19 @@ def list_steps():
     default=None,
     help="Run only steps in a specific stage (base_data, addresses, geocoding, summaries).",
 )
-def build(from_step: str | None, only: str | None, stage: str | None):
+@click.option(
+    "--init-db",
+    "should_init_db",
+    is_flag=True,
+    default=False,
+    help="Ensure PostGIS extensions and AIS tables exist before running the pipeline.",
+)
+def build(from_step: str | None, only: str | None, stage: str | None, should_init_db: bool):
     """Run the AIS engine table build pipeline."""
     only_steps = [s.strip() for s in only.split(",") if s.strip()] if only else None
-    run_pipeline(from_step=from_step, only_steps=only_steps, stage=stage)
+    run_pipeline(
+        from_step=from_step,
+        only_steps=only_steps,
+        stage=stage,
+        should_init_db=should_init_db,
+    )

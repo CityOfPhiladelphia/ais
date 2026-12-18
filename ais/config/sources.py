@@ -247,7 +247,7 @@ def make_eclipse_address(comps):
     else:
         return None
 
-def make_legacy_certificate_of_occupancy_permit_address(comps):
+def make_legacy_permit_docs_address(comps):
     out_comps = (comps['address_low'], comps['street_predir'], comps['street_name'], comps['street_suffix'])
     out_comps = [x for x in out_comps if x and len(multi_strip(x)) > 0]
     return ' '.join(out_comps)
@@ -438,8 +438,8 @@ ADDRESSES = {
             ],
         },
         {
-            'name': 'legacy_certificate_of_occupancy_permits',
-            'table': 'viewer_citygeo.imaging_archive_deptli_cos',
+            'name': 'legacy_permit_docs',
+            'table': 'viewer_citygeo.imaging_archive_docs_for_ais',
             'db': 'citygeo',
             'address_fields': {
                 'address_low': 'st_no',
@@ -447,29 +447,11 @@ ADDRESSES = {
                 'street_name': 'st_name',
                 'street_suffix': 'st_suffix'
             },
-            'preprocessor':         make_legacy_certificate_of_occupancy_permit_address,
+            'preprocessor':         make_legacy_permit_docs_address,
             'tag_fields': [
                 {
-                    'key': 'legacy_certificate_of_occupancy_permit_nums',
-                    'source_fields': ['permit_num'],
-                },
-            ],
-        },
-        {
-            'name': 'legacy_certificate_of_use_and_occupancy_permits',
-            'table': 'viewer_citygeo.imaging_archive_deptli_permit_tracking_cos',
-            'db': 'citygeo',
-            'address_fields': {
-                'address_low': 'st_no',
-                'street_predir': 'st_dir',
-                'street_name': 'st_name',
-                'street_suffix': 'st_suffix'
-            },
-            'preprocessor':         make_legacy_certificate_of_occupancy_permit_address,
-            'tag_fields': [
-                {
-                    'key': 'legacy_certificate_of_use_and_occupancy_permit_nums',
-                    'source_fields': ['permit_num'],
+                    'key': 'legacy_permit_doc_ids',
+                    'source_fields': ['doc_id'],
                 },
             ],
         },
@@ -726,18 +708,12 @@ ADDRESS_SUMMARY = {
             'traverse_links':       'false',
         },
         {
-            'name':                 'legacy_certificate_of_occupancy_permit_nums',
-            'tag_key':              'legacy_certificate_of_occupancy_permit_nums',
+            'name':                 'legacy_permit_doc_ids',
+            'tag_key':              'legacy_permit_doc_ids',
             'type':                 'text',
-            'traverse_links':       'false',
-        },
-        {
-            'name':                 'legacy_certificate_of_use_and_occupancy_permit_nums',
-            'tag_key':              'legacy_certificate_of_use_and_occupancy_permit_nums',
-            'type':                 'text',
-            'traverse_links':       'false',
+            'traverse_links':       'true',
         },
     ],
     'non_summary_and_api_tags': ['bin_parcel_id', 'info_resident', 'info_company', 'voter_name', 'ng911_guid', 'ng911_address_point_placement'],
-    'non_summary_tags': ['bin_parcel_id', 'info_resident', 'info_company', 'voter_name', 'ng911_guid', 'ng911_address_point_placement', 'legacy_certificate_of_occupancy_permit_nums', 'legacy_certificate_of_use_and_occupancy_permit_nums']
+    'non_summary_tags': ['bin_parcel_id', 'info_resident', 'info_company', 'voter_name', 'ng911_guid', 'ng911_address_point_placement', 'legacy_permit_doc_ids']
 }

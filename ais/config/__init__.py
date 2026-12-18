@@ -80,6 +80,7 @@ class AISSettings(BaseSettings):
     engine_db_user: str = "ais_engine"
     engine_db_name: str = "ais_engine"
     engine_db_pass: SecretStr = SecretStr("")
+    engine_db_connect_timeout: int = 5
 
     sqlalchemy_database_uri: SecretStr | None = None
     sqlalchemy_echo: bool = False
@@ -211,6 +212,10 @@ ENGINE_DB_PASS = settings.effective_engine_pass
 SQLALCHEMY_DATABASE_URI = settings.effective_sqlalchemy_uri
 SQLALCHEMY_TRACK_MODIFICATIONS = False
 SQLALCHEMY_ECHO = settings.sqlalchemy_echo
+SQLALCHEMY_ENGINE_OPTIONS = {
+    "pool_pre_ping": True,
+    "connect_args": {"connect_timeout": settings.engine_db_connect_timeout},
+}
 if settings.sqlalchemy_pool_size is not None:
     SQLALCHEMY_POOL_SIZE = settings.sqlalchemy_pool_size
 
@@ -260,6 +265,7 @@ __all__ = [
     "SERVICE_AREAS",
     "SQLALCHEMY_DATABASE_URI",
     "SQLALCHEMY_ECHO",
+    "SQLALCHEMY_ENGINE_OPTIONS",
     "SQLALCHEMY_TRACK_MODIFICATIONS",
     "VALID_ADDRESS_LOW_SUFFIXES",
     "settings",

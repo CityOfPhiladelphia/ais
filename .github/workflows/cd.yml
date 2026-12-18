@@ -17,7 +17,7 @@ jobs:
   build-test-push:
     name: Build, Test (Non-Live RDS), and Push :v2 to ECR
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
-    runs-on: ubuntu-latest
+    runs-on: ais-runner
 
     steps:
       - name: Checkout repository
@@ -106,41 +106,25 @@ jobs:
       - name: Build AIS Docker image (includes private passyunk data verification)
         run: docker build --no-cache -t ais:v2 .
 
-      - name: Start AIS container against non-live RDS
+      - name: Start AIS container against non-live RDS and wait until healthy
         env:
+          AIS_IMAGE: ais:v2
+          AIS_PORT: "8080"
           ENGINE_DB_HOST: ${{ env.ENGINE_DB_HOST }}
           ENGINE_DB_PASS: ${{ secrets.ENGINE_DB_PASS }}
         run: |
           set -euo pipefail
-          docker rm -f ais-cd-test >/dev/null 2>&1 || true
-          docker run -d \
-            --name ais-cd-test \
-            -p 127.0.0.1:8080:8080 \
-            -e ENGINE_DB_HOST="$ENGINE_DB_HOST" \
-            -e ENGINE_DB_PASS="$ENGINE_DB_PASS" \
-            ais:v2
-
-      - name: Wait for AIS health check
-        run: |
-          set -euo pipefail
-          docker logs ais-cd-test
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:18080/api/health-check; then
-              echo ""
-              echo "AIS container is healthy."
-              exit 0
-            fi
-            sleep 2
-          done
-          docker logs ais-cd-test
-          echo "ERROR: AIS container failed health check." >&2
-          docker logs ais-cd-test >&2 || true
-          exit 1
+          docker compose down --remove-orphans >/dev/null 2>&1 || true
+          if ! docker compose up -d --no-build --wait --wait-timeout 60; then
+            echo "ERROR: AIS container failed to become healthy." >&2
+            docker compose logs >&2 || true
+            exit 1
+          fi
 
       - name: Smoke-test live API endpoint and private Passyunk USPS data
         run: |
           set -euo pipefail
-          curl -fsS "http://127.0.0.1:18080/search/1234%20Market%20Street" | python3 -c '
+          curl -fsS "http://127.0.0.1:8080/search/1234%20Market%20Street" | python3 -c '
           import json, sys
           data = json.load(sys.stdin)
           features = data.get("features") or []
@@ -151,11 +135,10 @@ jobs:
           print("Smoke test passed:", props["street_address"], "zip:", props["zip_code"])
           '
 
-      - name: Run full API integration tests inside ephemeral container
+      - name: Run full API integration tests inside container
         run: |
           set -euo pipefail
-          docker exec --user root ais-cd-test bash -c \
-            'pip install --no-cache-dir -q pytest && cd /ais && pytest ais/tests/api -vv -ra'
+          docker compose exec -T ais pytest /ais/ais/tests/api -vv -ra
 
       - name: Login to Amazon ECR
         id: login-ecr
@@ -177,5 +160,5 @@ jobs:
       - name: Cleanup test container and private key
         if: always()
         run: |
-          docker rm -f ais-cd-test >/dev/null 2>&1 || true
+          docker compose down --remove-orphans >/dev/null 2>&1 || true
           rm -f passyunk-private.key
