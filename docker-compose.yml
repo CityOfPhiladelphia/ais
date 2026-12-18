@@ -1,16 +1,17 @@
 services:
   ais:
     container_name: ais
-    image: ais:latest
+    image: ${AIS_IMAGE:-ais:latest}
     build:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "8080:8080"
+      - "${AIS_PORT:-8080}:8080"
     environment:
       ENGINE_DB_HOST: ${ENGINE_DB_HOST:-ais-engine-dev.cfuoybzycpox.us-east-1.rds.amazonaws.com}
       ENGINE_DB_PASS: ${ENGINE_DB_PASS:?ENGINE_DB_PASS must be set}
       ENGINE_DB_USER: ${ENGINE_DB_USER:-ais_engine}
       ENGINE_DB_NAME: ${ENGINE_DB_NAME:-ais_engine}
+      ENGINE_DB_CONNECT_TIMEOUT: ${ENGINE_DB_CONNECT_TIMEOUT:-5}
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-1}
       GUNICORN_THREADS: ${GUNICORN_THREADS:-2}

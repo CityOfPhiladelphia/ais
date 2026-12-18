@@ -184,3 +184,27 @@ def test_service_area_layer_select_expr_precedence():
     assert _build_layer_select_expr(layers["historic_site"]) == (
         'CASE WHEN COALESCE(pt."historic_site", \'\') != \'\' THEN \'Yes\' ELSE \'No\' END'
     )
+
+
+def test_to_sqlalchemy_pg_url_normalizes_schemes():
+    assert (
+        pipeline._to_sqlalchemy_pg_url("postgis://u:p@localhost:5432/ais_engine")
+        == "postgresql+psycopg2://u:p@localhost:5432/ais_engine"
+    )
+    assert (
+        pipeline._to_sqlalchemy_pg_url("postgresql://u:p@localhost:5432/ais_engine")
+        == "postgresql+psycopg2://u:p@localhost:5432/ais_engine"
+    )
+    assert (
+        pipeline._to_sqlalchemy_pg_url("postgresql+psycopg2://u:p@localhost:5432/ais_engine")
+        == "postgresql+psycopg2://u:p@localhost:5432/ais_engine"
+    )
+
+
+def test_run_pipeline_calls_init_db_when_requested(monkeypatch):
+    calls = []
+    monkeypatch.setattr(pipeline, "init_db", lambda: calls.append("init_db") or 34)
+    monkeypatch.setattr(pipeline, "run_step", lambda name: calls.append(name) or 0.01)
+
+    pipeline.run_pipeline(only_steps=["load_streets"], should_init_db=True)
+    assert calls == ["init_db", "load_streets"]

@@ -62,8 +62,11 @@ The engine build pipeline is managed via the `ais engine` CLI:
 # List all pipeline stages and steps
 ais engine list
 
-# Run the full build into local PostgreSQL
-ais engine build
+# Initialize PostGIS extensions and create all AIS tables on a fresh database
+ais engine init-db
+
+# Run the full build into local PostgreSQL (or pass --init-db to create tables first)
+ais engine build --init-db
 
 # Resume from a specific step or run a single stage/step
 ais engine build --from make_address_summary
