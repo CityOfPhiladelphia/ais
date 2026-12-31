@@ -115,12 +115,41 @@ jobs:
           ENGINE_DB_PASS: ${{ secrets.ENGINE_DB_PASS }}
         run: |
           set -euo pipefail
-          docker compose down --remove-orphans >/dev/null 2>&1 || true
-          if ! docker compose up -d --no-build --wait --wait-timeout 60; then
-            echo "ERROR: AIS container failed to become healthy." >&2
-            docker compose logs >&2 || true
-            exit 1
-          fi
+          : "${ENGINE_DB_PASS:?ENGINE_DB_PASS must be set}"
+          docker rm -f ais >/dev/null 2>&1 || true
+          docker run -d \
+            --name ais \
+            -p "${AIS_PORT}:8080" \
+            -e ENGINE_DB_HOST \
+            -e ENGINE_DB_PASS \
+            -e ENGINE_DB_USER=ais_engine \
+            -e ENGINE_DB_NAME=ais_engine \
+            -e ENGINE_DB_CONNECT_TIMEOUT=5 \
+            -e GUNICORN_WORKERS=1 \
+            -e GUNICORN_THREADS=2 \
+            "${AIS_IMAGE}"
+
+          STATUS="unknown"
+          for _ in $(seq 1 30); do
+            STATUS=$(docker inspect --format '{{.State.Health.Status}}' ais 2>/dev/null || echo "missing")
+            if [[ "$STATUS" == "healthy" ]]; then
+              echo "AIS container is healthy."
+              exit 0
+            fi
+            if [[ "$STATUS" == "unhealthy" || "$STATUS" == "missing" ]]; then
+              break
+            fi
+            STATE=$(docker inspect --format '{{.State.Status}}' ais 2>/dev/null || echo "missing")
+            if [[ "$STATE" != "running" ]]; then
+              echo "ERROR: AIS container exited early (state=${STATE})." >&2
+              break
+            fi
+            sleep 2
+          done
+
+          echo "ERROR: AIS container failed to become healthy (status=${STATUS})." >&2
+          docker logs ais >&2 || true
+          exit 1
 
       - name: Smoke-test live API endpoint and private Passyunk USPS data
         run: |
@@ -139,7 +168,7 @@ jobs:
       - name: Run full API integration tests inside container
         run: |
           set -euo pipefail
-          docker compose exec -T ais pytest /ais/ais/tests/api -vv -ra
+          docker exec ais pytest /ais/ais/tests/api -vv -ra
 
       - name: Login to Amazon ECR
         id: login-ecr
@@ -161,5 +190,5 @@ jobs:
       - name: Cleanup test container and private key
         if: always()
         run: |
-          docker compose down --remove-orphans >/dev/null 2>&1 || true
+          docker rm -f ais >/dev/null 2>&1 || true
           rm -f passyunk-private.key
